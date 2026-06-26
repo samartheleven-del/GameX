@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Goalkeeper: Hand-Controlled Penalty Shootout</title>
+    <!-- Google Fonts for premium typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- MediaPipe Hands Dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app-container">
+        <!-- Background Stadium Ambient Lights and Crowd Sound Nodes (handled in JS Audio) -->
+        <div class="stadium-lights">
+            <div class="light-beam left"></div>
+            <div class="light-beam right"></div>
+        </div>
+
+        <!-- Scoreboard Header -->
+        <header id="scoreboard-header">
+            <div class="brand">
+                <i class="fa-solid fa-circle-nodes logo-icon"></i>
+                <span class="brand-text">ANTIGRAVITY <span class="accent-text">FC</span></span>
+            </div>
+            
+            <div class="stats-bar">
+                <div class="stat-box" id="stat-saves">
+                    <span class="stat-label">SAVES</span>
+                    <span class="stat-value" id="saves-val">0</span>
+                </div>
+                <div class="stat-box" id="stat-goals">
+                    <span class="stat-label">GOALS</span>
+                    <span class="stat-value" id="goals-val">0</span>
+                </div>
+                <div class="stat-box highlight" id="stat-shots">
+                    <span class="stat-label">SHOTS LEFT</span>
+                    <span class="stat-value" id="shots-left-val">20</span>
+                </div>
+                <div class="stat-box" id="stat-difficulty">
+                    <span class="stat-label">DIFFICULTY</span>
+                    <span class="stat-value" id="difficulty-val">Level 1</span>
+                </div>
+            </div>
+
+            <div class="header-controls">
+                <button id="mute-btn" class="control-btn" title="Toggle Sound">
+                    <i class="fa-solid fa-volume-high"></i>
+                </button>
+                <button id="pause-btn" class="control-btn" title="Pause Game" disabled>
+                    <i class="fa-solid fa-pause"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Gameplay Arena -->
+        <main id="game-arena">
+            <!-- 3D Stadium Turf -->
+            <div class="pitch-container">
+                <div class="pitch-lines">
+                    <div class="penalty-box"></div>
+                    <div class="penalty-spot"></div>
+                </div>
+                
+                <!-- The Football Goal Frame -->
+                <div class="goal-outer-frame">
+                    <div class="goal-post left-post"></div>
+                    <div class="goal-post crossbar"></div>
+                    <div class="goal-post right-post"></div>
+                    
+                    <div class="goal-net-container">
+                        <!-- Net Mesh Pattern via CSS -->
+                        <div class="goal-net"></div>
+                        
+                        <!-- 5 Save Zones inside the goal -->
+                        <div class="save-zones">
+                            <div class="save-zone" id="zone-top-left" data-zone="1">
+                                <div class="zone-target-marker">1</div>
+                                <span class="zone-label">Top Left</span>
+                            </div>
+                            <div class="save-zone" id="zone-top-right" data-zone="2">
+                                <div class="zone-target-marker">2</div>
+                                <span class="zone-label">Top Right</span>
+                            </div>
+                            <div class="save-zone" id="zone-bottom-left" data-zone="3">
+                                <div class="zone-target-marker">3</div>
+                                <span class="zone-label">Bottom Left</span>
+                            </div>
+                            <div class="save-zone" id="zone-bottom-center" data-zone="4">
+                                <div class="zone-target-marker">4</div>
+                                <span class="zone-label">Bottom Center</span>
+                            </div>
+                            <div class="save-zone" id="zone-bottom-right" data-zone="5">
+                                <div class="zone-target-marker">5</div>
+                                <span class="zone-label">Bottom Right</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Goalkeeper Model Element (Dynamically updated via JS Canvas-slice) -->
+                <div id="goalkeeper-wrapper">
+                    <canvas id="goalkeeper-canvas" width="260" height="240"></canvas>
+                    <div class="goalkeeper-shadow"></div>
+                </div>
+
+                <!-- The Football Element -->
+                <div id="football" class="football-idle">
+                    <div class="ball-texture"></div>
+                    <div class="football-shadow"></div>
+                </div>
+                
+                <!-- Splash / Match Event Text Overlay -->
+                <div id="kick-countdown" class="countdown-hidden">3</div>
+                <div id="match-toast" class="toast-hidden">SAVE!</div>
+            </div>
+        </main>
+
+        <!-- Webcam Feed Panel (Top Right overlay) -->
+        <section id="webcam-panel" class="glass-panel">
+            <div class="panel-header">
+                <span class="panel-title"><i class="fa-solid fa-camera"></i> Live Tracker</span>
+                <div class="status-indicator-dot inactive" id="tracker-dot"></div>
+            </div>
+            <div class="camera-wrapper">
+                <video id="webcam-video" autoplay playsinline muted></video>
+                <!-- Canvas for drawing hand landmarks over the feed -->
+                <canvas id="tracker-canvas"></canvas>
+                <div id="camera-overlay-message">Camera Starting...</div>
+            </div>
+            <div class="panel-footer">
+                <div class="status-text-row">
+                    <span class="label">Tracker:</span>
+                    <span id="tracker-status" class="value text-warning">Initializing...</span>
+                </div>
+                <div class="status-text-row">
+                    <span class="label">Zone Detected:</span>
+                    <span id="current-gesture-zone" class="value text-info">None</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Start Game / Camera Permission Screen -->
+        <div id="start-overlay" class="overlay-modal active">
+            <div class="modal-content glass-panel">
+                <div class="modal-badge"><i class="fa-solid fa-soccer-ball fa-spin"></i></div>
+                <h2>AI Penalty Shootout</h2>
+                <p class="subtitle">Use real-time hand gestures to save penalties!</p>
+                
+                <div class="instructions">
+                    <h3><i class="fa-solid fa-hand-fist"></i> How to Control:</h3>
+                    <ul>
+                        <li><span class="key-highlight">Webcam</span>: Grant camera permissions when prompted.</li>
+                        <li><span class="key-highlight">Tracking</span>: Show your hand clearly to the webcam.</li>
+                        <li><span class="key-highlight">Movement</span>: Position your hand in the screen quadrants to move the goalie:
+                            <ul>
+                                <li><strong>Hand Upper Left</strong> &rarr; Top Left Corner</li>
+                                <li><strong>Hand Upper Right</strong> &rarr; Top Right Corner</li>
+                                <li><strong>Hand Far Left</strong> &rarr; Bottom Left</li>
+                                <li><strong>Hand Center</strong> &rarr; Bottom Center</li>
+                                <li><strong>Hand Far Right</strong> &rarr; Bottom Right</li>
+                            </ul>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="personal-best-banner">
+                    <div class="best-stat">
+                        <span class="lbl">Best Saves</span>
+                        <span class="val" id="pb-saves">0</span>
+                    </div>
+                    <div class="best-stat">
+                        <span class="lbl">Best Save Rate</span>
+                        <span class="val" id="pb-percentage">0%</span>
+                    </div>
+                    <div class="best-stat">
+                        <span class="lbl">Max Difficulty</span>
+                        <span class="val" id="pb-difficulty">Level 1</span>
+                    </div>
+                </div>
+
+                <button id="start-game-btn" class="primary-btn">
+                    <i class="fa-solid fa-play"></i> Enable Camera & Start Game
+                </button>
+                <div id="camera-error-message" class="error-text hidden">
+                    Camera access is required. Please check browser permissions and try again.
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Over Modal Overlay -->
+        <div id="game-over-overlay" class="overlay-modal hidden">
+            <div class="modal-content glass-panel animated-popup">
+                <h1 id="game-over-title">Game Over</h1>
+                <p id="game-over-feedback" class="feedback-msg">Champion Goalkeeper!</p>
+                
+                <div class="game-results-grid">
+                    <div class="result-card">
+                        <span class="card-num" id="res-saves">0</span>
+                        <span class="card-lbl">SAVES</span>
+                    </div>
+                    <div class="result-card">
+                        <span class="card-num" id="res-goals">0</span>
+                        <span class="card-lbl">GOALS</span>
+                    </div>
+                    <div class="result-card">
+                        <span class="card-num" id="res-percentage">0%</span>
+                        <span class="card-lbl">SAVE %</span>
+                    </div>
+                    <div class="result-card">
+                        <span class="card-num" id="res-difficulty">Level 1</span>
+                        <span class="card-lbl">LEVEL</span>
+                    </div>
+                </div>
+
+                <div class="pb-update-flag hidden" id="pb-celebration">
+                    <i class="fa-solid fa-trophy"></i> New High Score Set!
+                </div>
+
+                <div class="modal-buttons">
+                    <button id="play-again-btn" class="primary-btn">
+                        <i class="fa-solid fa-rotate-left"></i> Play Again
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Game JS -->
+    <script src="script.js"></script>
+</body>
+</html>
